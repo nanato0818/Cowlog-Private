@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Authenticated Cowlog admin console
+Parameters:
+  ApiUrl:
+    Type: String
+  MemberPool: {Type: String}
+  BrowserClient: {Type: String}
+  LoginDomain: {Type: String}
+  OperatorArn: {Type: String}
+  RegistryTable: {Type: String}
+  FarmId: {Type: String}
+Resources:
+  ConsolePassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Cowlog console admin password
+      GenerateSecretString: {PasswordLength: 36, ExcludePunctuation: true}
+  ConsoleApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 50
+  ConsoleFunction:
+    Type: AWS::Serverless::Function
+    Metadata: {BuildMethod: makefile}
+    Properties:
+      CodeUri: ../../apps/console/
+      Handler: hosted.handler
+      Runtime: python3.12
+      Architectures: [arm64]
+      Timeout: 28
+      MemorySize: 256
+      Environment:
+        Variables:
+          API_URL: !Ref ApiUrl
+          MEMBER_POOL: !Ref MemberPool
+          BROWSER_CLIENT: !Ref BrowserClient
+          LOGIN_DOMAIN: !Ref LoginDomain
+          REGISTRY_TABLE: !Ref RegistryTable
+          FARM_ID: !Ref FarmId
+          OPERATOR_KEY: !Sub '{{resolve:secretsmanager:${OperatorArn}:SecretString}}'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [cognito-idp:AdminCreateUser, cognito-idp:AdminDisableUser, cognito-idp:AdminEnableUser, cognito-idp:AdminGetUser, cognito-idp:ListUsers]
+              Resource: !Sub 'arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${MemberPool}'
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${RegistryTable}'
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys: [!Sub 'FARM#${FarmId}']
+      Events:
+        Root:
+          Type: HttpApi
+          Properties: {ApiId: !Ref ConsoleApi, Path: '/', Method: GET}
+        Proxy:
+          Type: HttpApi
+          Properties: {ApiId: !Ref ConsoleApi, Path: '/{proxy+}', Method: ANY}
+  ConsoleLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ConsoleFunction}'
+      RetentionInDays: 14
+Outputs:
+  ConsoleUrl:
+    Value: !Sub 'https://${ConsoleApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'

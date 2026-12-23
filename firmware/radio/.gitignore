@@ -1,0 +1,6 @@
+**/.pio/
+parent/include/wifi_local.h
+parent/include/cloud_local.h
+config_key_local.h
+child/include/ota_local.h
+parent/include/ota_local.h

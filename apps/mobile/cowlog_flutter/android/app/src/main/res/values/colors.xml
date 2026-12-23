@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches AppColors.launchBackground and the iOS launch storyboard. -->
+    <color name="cowlog_launch_background">#FFFFFF</color>
+</resources>

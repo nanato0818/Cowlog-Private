@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Cowlog invite-only identities per farm
+Parameters:
+  ConsoleOrigin: {Type: String, AllowedPattern: 'https://[a-z0-9.-]+'}
+Resources:
+  OperatorKey:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  Members:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-members'
+      UsernameAttributes: [email]
+      UsernameConfiguration: {CaseSensitive: false}
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: verified_email, Priority: 1}]
+      Policies:
+        PasswordPolicy: {MinimumLength: 12, TemporaryPasswordValidityDays: 7}
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Cowlog アプリへの招待
+          EmailMessage: 'Cowlogアプリでログインしてください。<br>メールアドレス {username}<br>仮パスワード {####}<br>7日以内に新しいパスワードを設定してください。'
+  Mobile:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Members
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 30
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      WriteAttributes: [name]
+  Developers:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-developers'
+      UsernameAttributes: [email]
+      UsernameConfiguration: {CaseSensitive: false}
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: 'OFF'
+      Policies:
+        PasswordPolicy: {MinimumLength: 12, TemporaryPasswordValidityDays: 7}
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Cowlog 管理コンソールへの招待
+          EmailMessage: !Sub '管理コンソール <a href="${ConsoleOrigin}/">ログイン</a><br>メールアドレス {username}<br>仮パスワード {####}<br>7日以内に新しいパスワードを設定してください。'
+  Domain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub '${AWS::StackName}-${AWS::AccountId}'
+      UserPoolId: !Ref Developers
+  Browser:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Developers
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, aws.cognito.signin.user.admin]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub '${ConsoleOrigin}/auth/callback']
+      LogoutURLs: [!Sub '${ConsoleOrigin}/']
+      PreventUserExistenceErrors: ENABLED
+      WriteAttributes: [name]
+Outputs:
+  MemberPool: {Value: !Ref Members}
+  MobileClient: {Value: !Ref Mobile}
+  DeveloperPool: {Value: !Ref Developers}
+  BrowserClient: {Value: !Ref Browser}
+  LoginDomain: {Value: !Sub 'https://${Domain}.auth.${AWS::Region}.amazoncognito.com'}
+  OperatorArn: {Value: !Ref OperatorKey}

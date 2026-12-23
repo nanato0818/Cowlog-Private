@@ -1,0 +1,66 @@
+--- a/backend/handler-console.py
++++ b/backend/handler-console.py
+@@ -446,7 +446,8 @@
+         if 'minimumMm' in c:
+             child['minimumMm']=minimum_distances(id,c['minimumMm'])
+         if 'txPowerDbm' in c:
+-            child['txPowerDbm'] = integer(c['txPowerDbm'], 0, 10)
++            child['txPowerDbm'] = integer(c['txPowerDbm'], 0, 22)
++            child['maxPowerDbm'] = 22 if child['txPowerDbm'] > 10 or c.get('maxPowerDbm') == 22 else 10
+             child['debugActive'] = boolean(c.get('debugActive'))
+             child['fastDebug'] = boolean(c.get('fastDebug',False))
+             child['estimateFull'] = boolean(c.get('estimateFull',False))
+@@ -677,7 +678,7 @@
+ 
+ def runtime_current(id):
+     row = table().get_item(Key={'pk':'D#'+id,'sk':'LATEST'},ConsistentRead=True).get('Item') or {}
+-    return {k:row[k] for k in ('configRevision','periodSec','sleepEnabled','awakeSec','lastSeenAt','firmware','minimumMm','txPowerDbm','debugActive','estimateFull','fastDebug') if k in row}
++    return {k:row[k] for k in ('configRevision','periodSec','sleepEnabled','awakeSec','lastSeenAt','firmware','minimumMm','txPowerDbm','maxPowerDbm','debugActive','estimateFull','fastDebug') if k in row}
+ 
+ def minimum_distances(device, values):
+     count=2 if device=='water-01' else 1
+@@ -729,10 +730,12 @@
+     elif old and 'minimumMm' in old:
+         item['minimumMm']=old['minimumMm']
+     if any(k in body for k in ('txPowerDbm','debugMinutes','estimateFull')):
+-        if 'txPowerDbm' not in runtime_current(id):
++        current=runtime_current(id)
++        if 'txPowerDbm' not in current:
+             raise ValueError('子機の保守対応ファームウェアの受信を待ってください。')
+         item['estimateFull']=boolean(body.get('estimateFull',(old or {}).get('estimateFull',False)))
+-        item['txPowerDbm']=integer(body.get('txPowerDbm',(old or {}).get('txPowerDbm',10)),0,10)
++        limit = 22 if current.get('maxPowerDbm') == 22 else 10
++        item['txPowerDbm']=integer(body.get('txPowerDbm',(old or {}).get('txPowerDbm',current['txPowerDbm'])),0,limit)
+         item['debugUntil']=now+60*integer(body['debugMinutes'],0,15) if 'debugMinutes' in body else (old or {}).get('debugUntil',0)
+     elif old and 'txPowerDbm' in old:
+         item['estimateFull']=old.get('estimateFull',False)
+--- a/console/src/runtime.js
++++ b/console/src/runtime.js
+@@ -20,7 +20,7 @@
+  const note=$('[data-maint-note]');
+  note.hidden=capable && !!row.current?.fastDebug;
+  note.textContent=capable?'短周期デバッグは対応ファームウェアからの初回受信後に利用できます。':'遠隔保守は、子機のファームウェア更新後、最初の受信で利用できます。';
+- $('[data-effective]').textContent=capable?'子機の報告：'+row.current.txPowerDbm+' dBm ／ '+(row.debug?.state==='active'?'最速デバッグ中・残り'+Math.max(0,row.debug.until-b.serverTime)+'秒':row.debug?.state==='waiting'?'子機の起床待ち':row.debug?.state==='stopping'?'停止指示済み':'通常周期'):'';f.elements.debug.disabled=!row.current?.fastDebug;if(fill){if(capable){f.elements.estimateFull.checked=row.desired?.estimateFull??row.current.estimateFull??false;f.elements.power.value=row.desired?.txPowerDbm??row.current.txPowerDbm;f.elements.debug.value='';}revision=row.desired?.revision??null;const c=row.desired||row.current;loaded=typeof c?.sleepEnabled==='boolean'&&Number.isInteger(c?.periodSec);if(!loaded)throw Error('装置の設定を受信してから変更できます。');d.querySelectorAll('[data-limit]').forEach((input,i)=>{input.value=row.desired?.minimumMm?.[i]??row.current?.minimumMm?.[i]??30;input.dataset.original=input.value;});f.elements.sleepEnabled.checked=c.sleepEnabled;f.elements.periodSec.value=c.periodSec;f.elements.awakeSec.value=c.awakeSec??0;f.elements.preset.value=[30,60,300,600,1800].includes(c.periodSec)?String(c.periodSec):'custom';dirty=false;}$('[data-error]').textContent='';}catch(err){$('[data-error]').textContent=err.message;if(fill)loaded=false;}update();}
++ $('[data-effective]').textContent=capable?'子機の報告：'+row.current.txPowerDbm+' dBm ／ '+(row.debug?.state==='active'?'最速デバッグ中・残り'+Math.max(0,row.debug.until-b.serverTime)+'秒':row.debug?.state==='waiting'?'子機の起床待ち':row.debug?.state==='stopping'?'停止指示済み':'通常周期'):'';f.elements.debug.disabled=!row.current?.fastDebug;if(fill){if(capable){f.elements.estimateFull.checked=row.desired?.estimateFull??row.current.estimateFull??false;f.elements.power.max=row.current.maxPowerDbm===22?'22':'10';f.elements.power.value=row.desired?.txPowerDbm??row.current.txPowerDbm;f.elements.debug.value='';}revision=row.desired?.revision??null;const c=row.desired||row.current;loaded=typeof c?.sleepEnabled==='boolean'&&Number.isInteger(c?.periodSec);if(!loaded)throw Error('装置の設定を受信してから変更できます。');d.querySelectorAll('[data-limit]').forEach((input,i)=>{input.value=row.desired?.minimumMm?.[i]??row.current?.minimumMm?.[i]??30;input.dataset.original=input.value;});f.elements.sleepEnabled.checked=c.sleepEnabled;f.elements.periodSec.value=c.periodSec;f.elements.awakeSec.value=c.awakeSec??0;f.elements.preset.value=[30,60,300,600,1800].includes(c.periodSec)?String(c.periodSec):'custom';dirty=false;}$('[data-error]').textContent='';}catch(err){$('[data-error]').textContent=err.message;if(fill)loaded=false;}update();}
+  f.oninput=()=>{dirty=true;update();};f.onchange=()=>{dirty=true;update();};
+  f.onsubmit=async ev=>{ev.preventDefault();if(!loaded||busy||!dirty)return;const c={deviceId,periodSec:Number(f.elements.preset.value==='custom'?f.elements.periodSec.value:f.elements.preset.value),awakeSec:f.elements.awakeSec.value.trim()===''?NaN:Number(f.elements.awakeSec.value),sleepEnabled:f.elements.sleepEnabled.checked,expectedRevision:revision};const limits=[...d.querySelectorAll('[data-limit]')];if(limits.some(input=>input.value!==input.dataset.original))c.minimumMm=limits.map(input=>input.valueAsNumber);if(!$('[data-maint]').disabled){c.estimateFull=f.elements.estimateFull.checked;c.txPowerDbm=Number(f.elements.power.value);if(!f.elements.debug.disabled&&f.elements.debug.value!=='')c.debugMinutes=Number(f.elements.debug.value);}const error=validateRuntime(c);if(error){$('[data-error]').textContent=error;return;}busy=true;update();try{const b=await request(c);revision=b.setting.revision;limits.forEach(input=>{input.dataset.original=input.value;});f.elements.debug.value='';dirty=false;await load(false);}catch(err){$('[data-error]').textContent=err.message;}finally{busy=false;update();}};
+  $('[data-close]').onclick=()=>d.close();$('[data-reload]').onclick=()=>{if(!dirty||confirm('入力中の変更を破棄して再取得しますか？'))load(true);};
+--- a/backend/tests/test_runtime.py
++++ b/backend/tests/test_runtime.py
+@@ -10,6 +10,16 @@
+  def save(self,**kw):
+   b={'deviceId':'water-01','periodSec':600,'sleepEnabled':True,'awakeSec':0,'expectedRevision':None};b.update(kw)
+   return h.handler(self.ev('POST',b),None)
++ def test_unified_power(self):
++  p=payload();c=p['children'][0]
++  c.update(txPowerDbm=22,debugActive=False,maxPowerDbm=22)
++  self.assertEqual(h.validate_telemetry(p,1800000000)[1]['txPowerDbm'],22)
++  c['txPowerDbm']=23
++  with self.assertRaises(ValueError): h.validate_telemetry(p,1800000000)
++  h._table.items[('D#water-01','LATEST')]={'txPowerDbm':4,'maxPowerDbm':22}
++  for invalid in (-1,23,22.5,True):self.assertEqual(self.save(txPowerDbm=invalid)['statusCode'],400)
++  self.assertEqual(self.save(txPowerDbm=22)['statusCode'],202)
++  self.assertEqual(h.runtime_row('water-01')['txPowerDbm'],22)
+  def test_minimum_distance_per_tank(self):
+   for invalid in ([0,30],[30],[True,30],[25,4501]):
+    self.assertEqual(self.save(minimumMm=invalid)['statusCode'],400)

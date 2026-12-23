@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c121a">
+<title>Cowlog 管理コンソール</title>
+<meta name="application-name" content="Cowlog">
+<meta name="apple-mobile-web-app-title" content="Cowlog">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/styles.css">
+<script defer src="/vendor/leaflet/leaflet.js"></script>
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="app-shell"><aside class="sidebar">
+  <a class="brand" href="#overview"><svg viewBox="0 0 38 38" aria-hidden="true"><path d="M32 9H13l-8 9v7l8 7h19M15 23h12"/></svg><span>COWLOG<small>FIELD OPERATIONS</small></span></a>
+  <div class="workspace"><strong><i class="status-dot"></i>大醍醐牧場</strong><span class="muted">TOKYO REGION · AWS 開発環境</span></div>
+  <nav aria-label="メインメニュー">
+    <a href="#overview" data-view="overview"><span class="nav-icon" aria-hidden="true">◫</span>全体状況</a>
+    <a href="#devices" data-view="devices"><span class="nav-icon" aria-hidden="true">⌁</span>端末モニター</a>
+    <a href="#logs" data-view="logs"><span class="nav-icon" aria-hidden="true">≡</span>イベントログ</a>
+    <a href="#collars" data-view="collars"><span class="nav-icon" aria-hidden="true">⌘</span>データ分析</a>
+    <a href="#registry" data-view="registry"><span class="nav-icon" aria-hidden="true">▤</span>首輪管理</a>
+    <a href="#settings" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span>設定・診断</a>
+    <a href="/users"><span class="nav-icon" aria-hidden="true">◎</span>ユーザー管理</a>
+    <form method="post" action="/auth/logout"><button class="button small">ログアウト</button></form>
+</nav>
+</aside>
+<div class="workspace-main">
+  <header class="topbar"><div class="breadcrumb">MISSION CONTROL <span>/</span> <strong id="location">OVERVIEW</strong></div><div class="header-right"><span class="mono" id="sync" role="status">接続確認中</span><button id="refresh" class="icon-button" type="button" aria-label="今すぐ更新" title="今すぐ更新">↻</button></div></header>
+  <main id="main" aria-busy="true"><p class="muted">首輪の状態を読み込んでいます…</p></main>
+</div></div>
+<dialog id="registry-dialog" aria-labelledby="reg-title"></dialog>
+<dialog id="record"><header><strong>測定データ</strong><form method="dialog"><button class="button small">閉じる</button></form></header><pre id="payload"></pre></dialog>
+</body>
+</html>

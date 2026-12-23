@@ -1,0 +1,91 @@
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+firmware/**/.vscode/
+
+# Flutter / Dart
+apps/mobile/.dart_tool/
+apps/mobile/.packages
+apps/mobile/build/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/.metadata
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
+apps/mobile/ios/Pods/
+apps/mobile/ios/.symlinks/
+apps/mobile/macos/Pods/
+apps/mobile/linux/flutter/ephemeral/
+apps/mobile/macos/Flutter/ephemeral/
+apps/mobile/windows/flutter/ephemeral/
+
+# IDE and operating system files
+.DS_Store
+.idea/
+*.swp
+
+# Local secrets and generated test data
+.env
+.env.*
+!*.env.example
+firmware/**/include/secrets.h
+docs/test-results/raw/
+
+# Cowlog API and Swift build outputs
+__pycache__/
+*.pyc
+*.sqlite3
+*.sqlite3-*
+.build/
+.swiftpm/xcode/package.xcworkspace/xcuserdata/
+*.xcuserstate
+
+# Local AWS/app credentials
+.private/
+.env.cowlog*.json
+
+.aws-sam/
+.venv/
+
+# Local agent settings
+.claude/settings.local.json
+
+# Local secrets, credentials and build output
+.env
+.env.*
+!.env.example
+.private/
+private/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+*.bin
+*.elf
+.pio/
+*.ipa
+*.apk
+*.aab
+*.p8
+*.p12
+*.pem
+*.mobileprovision
+*.jks
+*.keystore
+key.properties
+*.key
+*_local.h
+runtime_keys.h
+secrets.h
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*firebase-adminsdk*.json
+node_modules/
+verification/
+diagnostics/
+dist/
+/docs/test-results/
+/docs/screenshots/

@@ -1,0 +1,226 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Cowlog farm API with Cognito mobile access.
+Parameters:
+  MemberPool: {Type: String}
+  MobileClient: {Type: String}
+  OperatorArn: {Type: String}
+  LegacyAccess: {Type: String, AllowedValues: ['on','off'], Default: 'off'}
+  PushPlatformArn:
+    Type: String
+    Default: ''
+    Description: Cowlog SNS APNS or APNS_SANDBOX platform application ARN
+  FarmId:
+    Type: String
+    Default: daigo
+    AllowedPattern: '[A-Za-z0-9_-]{1,40}'
+  CredentialRevision:
+    Type: String
+    Default: "1"
+Resources:
+  FirmwareBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+  Registry:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+  Measurements:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: device_id, AttributeType: S}
+        - {AttributeName: record_key, AttributeType: S}
+      KeySchema:
+        - {AttributeName: device_id, KeyType: HASH}
+        - {AttributeName: record_key, KeyType: RANGE}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+  Areas:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: farm_id, AttributeType: S}
+        - {AttributeName: area_id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: farm_id, KeyType: HASH}
+        - {AttributeName: area_id, KeyType: RANGE}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+  ReadSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Cowlog prototype read credential
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  ManageSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Cowlog prototype number and collar management credential
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  IngestSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Cowlog prototype telemetry credential (never embed in app)
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      Auth:
+        Authorizers:
+          Member:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${MemberPool}'
+              audience: [!Ref MobileClient]
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 10
+        ThrottlingBurstLimit: 20
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: ../../apps/api/
+      Handler: aws_backend.handler
+      Runtime: python3.12
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 28
+      Environment:
+        Variables:
+          PUSH_PLATFORM_ARN: !Ref PushPlatformArn
+          OTA_BUCKET: !Ref FirmwareBucket
+          REGISTRY_TABLE: !Ref Registry
+          MEASUREMENTS_TABLE: !Ref Measurements
+          AREAS_TABLE: !Ref Areas
+          FARM_ID: !Ref FarmId
+          ALLOW_UNOWNED_PUSH: !Ref LegacyAccess
+          MEMBER_CLIENT: !Ref MobileClient
+          OPERATOR_KEY: !Sub '{{resolve:secretsmanager:${OperatorArn}:SecretString}}'
+          LEGACY_ACCESS: !Ref LegacyAccess
+          CREDENTIAL_REVISION: !Ref CredentialRevision
+          COWLOG_READ_TOKEN: !Sub '{{resolve:secretsmanager:${ReadSecret}:SecretString}}'
+          COWLOG_MANAGE_TOKEN: !Sub '{{resolve:secretsmanager:${ManageSecret}:SecretString}}'
+          COWLOG_INGEST_TOKEN: !Sub '{{resolve:secretsmanager:${IngestSecret}:SecretString}}'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [sns:CreatePlatformEndpoint, sns:SetEndpointAttributes]
+              Resource: [!Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:app/APNS*/Cowlog*', !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:endpoint/APNS*/Cowlog*/*', !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:app/GCM/Cowlog', !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/Cowlog/*']
+            - Effect: Allow
+              Action: sns:Publish
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:app/APNS_SANDBOX/Cowlog'
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:app/APNS/Cowlog'
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:endpoint/APNS*/Cowlog*/*'
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/Cowlog/*'
+        - S3ReadPolicy:
+            BucketName: !Ref FirmwareBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Query
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: [!GetAtt Registry.Arn, !GetAtt Measurements.Arn]
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt Areas.Arn
+      Events:
+        Mobile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /mobile/{proxy+}
+            Method: ANY
+            PayloadFormatVersion: '2.0'
+            Auth:
+              Authorizer: Member
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /{proxy+}
+            Method: ANY
+            PayloadFormatVersion: '2.0'
+  NoticeWorker:
+    Type: AWS::Serverless::Function
+    Metadata: {BuildMethod: makefile}
+    Properties:
+      CodeUri: ../../apps/api/
+      Handler: notices.worker
+      Runtime: python3.12
+      Architectures: [arm64]
+      Timeout: 120
+      MemorySize: 512
+      Environment:
+        Variables:
+          REGISTRY_TABLE: !Ref Registry
+          MEASUREMENTS_TABLE: !Ref Measurements
+          AREAS_TABLE: !Ref Areas
+          FARM_ID: !Ref FarmId
+          ALLOW_UNOWNED_PUSH: !Ref LegacyAccess
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Registry}
+        - DynamoDBReadPolicy: {TableName: !Ref Measurements}
+        - DynamoDBReadPolicy: {TableName: !Ref Areas}
+        - Statement:
+            - Effect: Allow
+              Action: sns:Publish
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:app/APNS_SANDBOX/Cowlog'
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:app/APNS/Cowlog'
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:endpoint/APNS*/Cowlog*/*'
+                - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/Cowlog/*'
+      Events:
+        Tick:
+          Type: Schedule
+          Properties: {Schedule: 'rate(1 minute)'}
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ApiFunction}'
+      RetentionInDays: 14
+Outputs:
+  FirmwareBucketName:
+    Value: !Ref FirmwareBucket
+  ApiUrl:
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'
+  FarmId:
+    Value: !Ref FarmId
+  RegistryTable:
+    Value: !Ref Registry
+  MeasurementsTable:
+    Value: !Ref Measurements
+  AreasTable:
+    Value: !Ref Areas
+  ReadSecretArn:
+    Value: !Ref ReadSecret
+  ManageSecretArn:
+    Value: !Ref ManageSecret
+  IngestSecretArn:
+    Value: !Ref IngestSecret
